@@ -30,4 +30,11 @@ public:
     void generateRandom(int numJobs);
 };
 
+class Solver {
+    public:
+    static Individual runGreedy (const ProblemInstance& instance);
+    static Individual runRandomSearch (const ProblemInstance& instance, int iterations);
+
+};
+
 #endif //PROJECTS_PFSP_STRUCTURES_H

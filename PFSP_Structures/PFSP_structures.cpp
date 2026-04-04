@@ -9,7 +9,9 @@
 #include <random>
 
 void Individual::calculateFitness(const ProblemInstance& instance) {
-    int totalJobs = instance.numJobs;
+    //MODIFIED from instance.numJobs to this->jobs.size()
+    //When using instance solvers which expand the best found solution per permutation
+    int totalJobs = (int)this->jobs.size();
     int totalMachines = instance.numMachines;
 
     std::vector<std::vector<long long>>  completionTimeTable(totalJobs, std::vector<long long>(totalMachines, 0));
@@ -106,3 +108,54 @@ void ProblemInstance::generateRandom(int jobs, int machines, int minTime, int ma
         }
     }
 }
+
+Individual Solver::runGreedy(const ProblemInstance &instance) {
+    std::vector<int> jobPool(instance.numJobs);
+    std::iota(jobPool.begin(), jobPool.end(), 0);
+
+    std::vector<int> bestSequence;
+
+    for (int nextJobId : jobPool) {
+        long long bestFitnessFound = -1;
+        int bestInsertIndex = 0;
+
+        for (int i =0; i<=bestSequence.size(); ++i) {
+            std::vector<int> testSequence = bestSequence;
+            testSequence.insert(testSequence.begin() + i, nextJobId);
+
+            Individual tempIndividual;
+            tempIndividual.jobs = testSequence;
+            tempIndividual.calculateFitness(instance);
+
+            if (bestFitnessFound == -1 || tempIndividual.fitness < bestFitnessFound) {
+                bestFitnessFound = tempIndividual.fitness;
+                bestInsertIndex = i;
+            }
+        }
+
+        bestSequence.insert(bestSequence.begin() + bestInsertIndex, nextJobId);
+    }
+
+    Individual finalResult;
+    finalResult.jobs = bestSequence;
+    finalResult.calculateFitness(instance);
+    return finalResult;
+}
+
+Individual Solver::runRandomSearch(const ProblemInstance &instance, int iterations) {
+    Individual bestOverall;
+    bestOverall.fitness = -1;
+
+    for (int i=0; i < iterations; ++i) {
+        Individual tempIndividual;
+        tempIndividual.generateRandom(instance.numJobs);
+        tempIndividual.calculateFitness(instance);
+        printf("Found bestOverall: %d and tempIndividual: %d\n",bestOverall.fitness, tempIndividual.fitness);
+
+        if (bestOverall.fitness == -1 || tempIndividual.fitness < bestOverall.fitness) {
+            bestOverall = tempIndividual;
+        }
+    }
+    return bestOverall;
+}
+
