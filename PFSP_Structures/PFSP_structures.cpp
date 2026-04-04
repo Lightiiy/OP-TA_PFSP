@@ -3,10 +3,12 @@
 //
 #include "PFSP_Structures.h"
 #include <algorithm>
+#include <filesystem>
 #include <string>
 #include <iostream>
 #include <fstream>
 #include <random>
+#include <set>
 
 void Individual::calculateFitness(const ProblemInstance& instance) {
     //MODIFIED from instance.numJobs to this->jobs.size()
@@ -150,8 +152,6 @@ Individual Solver::runRandomSearch(const ProblemInstance &instance, int iteratio
         Individual tempIndividual;
         tempIndividual.generateRandom(instance.numJobs);
         tempIndividual.calculateFitness(instance);
-        printf("Found bestOverall: %d and tempIndividual: %d\n",bestOverall.fitness, tempIndividual.fitness);
-
         if (bestOverall.fitness == -1 || tempIndividual.fitness < bestOverall.fitness) {
             bestOverall = tempIndividual;
         }
@@ -159,3 +159,139 @@ Individual Solver::runRandomSearch(const ProblemInstance &instance, int iteratio
     return bestOverall;
 }
 
+Individual Solver::runGeneticSearch(const ProblemInstance &instance, int popSize, int generations) {
+    std::vector<Individual> population(popSize);
+
+    population[0] = runGreedy(instance);
+
+    for (int i = 1; i < popSize; ++i) {
+        population[i].generateRandom(instance.numJobs);
+        population[i].calculateFitness(instance);
+    }
+
+    int stagnantGens = 0;
+    long long bestEverFitnessFound = population[0].fitness;
+
+    for (int i = 0; i < generations; ++i) {
+        int bestIdx = 0;
+
+        for (int j = 1; j < popSize; ++j) {
+            if (population[j].fitness < population[bestIdx].fitness) {
+                bestIdx = j;
+            }
+        }
+
+        if (population[bestIdx].fitness < bestEverFitnessFound) {
+            bestEverFitnessFound = population[bestIdx].fitness;
+            stagnantGens = 0;
+        }
+        else {
+            stagnantGens++;
+        }
+
+        if (i % 1000 == 0) {
+            printf("Generation %d | Best Fitness %ld | Stagnant: %d\n",i,population[bestIdx].fitness,stagnantGens);
+        }
+
+        std::vector<Individual> nextGeneration;
+        nextGeneration.push_back(population[bestIdx]);
+
+        float mutationRate = (stagnantGens > 100) ? 0.15f : 0.03f;
+
+        while (nextGeneration.size() < popSize) {
+            Individual parent1 = selectParent(population, 2);
+            Individual parent2 = selectParent(population, 2);
+
+            Individual child = orderCrossover(parent1, parent2, instance.numJobs);
+            float roll = static_cast<float>(rand()) / RAND_MAX;
+            if (roll < mutationRate) {
+                mutation(child);
+            }
+
+            child.calculateFitness(instance);
+            nextGeneration.push_back(child);
+        }
+        population = nextGeneration;
+    }
+    std::sort(population.begin(), population.end(), [](const Individual& a, const Individual& b) {
+        return a.fitness < b.fitness;
+    });
+
+    return population[0];
+}
+
+Individual Solver::selectParent(const std::vector<Individual> &population, int tournamentSize) {
+    int bestIdx = rand() % population.size();
+
+    for (int i =1; i< tournamentSize; ++i) {
+        int nextIdx = rand() % population.size();
+        if (population[nextIdx].fitness < population[bestIdx].fitness) {
+            bestIdx = nextIdx;
+        }
+    }
+
+    return population[bestIdx];
+}
+
+Individual Solver::orderCrossover(const Individual &parent1, const Individual &parent2, int numJobs) {
+    Individual child;
+    child.jobs.assign(numJobs, -1);
+    std::vector<bool> isInChild(numJobs, false);
+
+    int cut1 = rand() % numJobs;
+    int cut2 = rand() % numJobs;
+    if (cut1 > cut2) std::swap(cut1, cut2);
+
+    for (int i= cut1; i<=cut2; ++i) {
+        child.jobs[i] = parent1.jobs[i];
+        isInChild[parent1.jobs[i]] = true;
+    }
+
+    int childIdx = (cut2 + 1) % numJobs;
+    int parentIdx = (cut2 + 1) % numJobs;
+    int jobsAdded = (cut2 - cut1) + 1;
+
+
+    while (jobsAdded < numJobs) {
+        int jobsFromParent2 = parent2.jobs[parentIdx];
+        if (!isInChild[jobsFromParent2]) {
+            child.jobs[childIdx] = jobsFromParent2;
+            childIdx = (childIdx + 1) % numJobs;
+            jobsAdded++;
+        }
+        parentIdx = (parentIdx + 1) % numJobs;
+    }
+    return child;
+}
+
+void Solver::mutation(Individual &child) {
+    int numJobs = child.jobs.size();
+    if (numJobs < 2) return;
+
+    int from = rand() % numJobs;
+    int to;
+
+    do {
+        to = rand() % numJobs;
+    } while (to == from);
+
+    if (from < to) {
+        std::rotate(child.jobs.begin() + from,
+                    child.jobs.begin() + from + 1,
+                    child.jobs.begin() + to + 1);
+    } else {
+        std::rotate(child.jobs.begin() + to,
+                    child.jobs.begin() + from,
+                    child.jobs.begin() + from + 1);
+    }
+
+    //## mutation by swap. decided for a more drastic mutation method
+
+        // int idx1 = rand() % child.jobs.size();
+        // int idx2 = rand() % child.jobs.size();
+        //
+        // if (idx1 != idx2) {
+        //     std::swap(child.jobs[idx1], child.jobs[idx2]);
+        // }
+
+}

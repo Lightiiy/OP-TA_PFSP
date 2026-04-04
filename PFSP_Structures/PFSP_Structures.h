@@ -26,7 +26,6 @@ public:
     long fitness;
 
     void calculateFitness(const ProblemInstance& instance);
-
     void generateRandom(int numJobs);
 };
 
@@ -34,6 +33,12 @@ class Solver {
     public:
     static Individual runGreedy (const ProblemInstance& instance);
     static Individual runRandomSearch (const ProblemInstance& instance, int iterations);
+    static Individual runGeneticSearch (const ProblemInstance& instance, int popSize, int generations);
+
+private:
+    static Individual selectParent(const std::vector<Individual>& population, int tournamentSize);
+    static Individual orderCrossover(const Individual& parent1, const Individual& parent2, int numJobs);
+    static void mutation(Individual& child);
 
 };
 

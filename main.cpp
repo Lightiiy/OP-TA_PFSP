@@ -7,12 +7,14 @@
 int main() {
 
     ProblemInstance instance;
-    instance.loadFromFile("Data/ta4_5_0.txt");
+    instance.loadFromFile("Data/ta20_5_0.txt");
 
     Individual greedyResult = Solver::runGreedy(instance);
     Individual randomSearchResult = Solver::runRandomSearch(instance, instance.numJobs * instance.numJobs);
+    Individual geneticSearchResult = Solver::runGeneticSearch(instance,20, 5000);
 
-    printf("Greedy Search Result: %ld , randomSearchResult: %d", greedyResult.fitness, randomSearchResult.fitness);
+
+    printf("Greedy Search Result: %ld , randomSearchResult: %ld, geneticSearchResult: %ld", greedyResult.fitness, randomSearchResult.fitness, geneticSearchResult.fitness);
     return 0;
 }
 //## RANDOM SOLVE
