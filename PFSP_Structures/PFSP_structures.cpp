@@ -9,6 +9,7 @@
 #include <fstream>
 #include <random>
 #include <set>
+#include <unordered_map>
 
 void Individual::calculateFitness(const ProblemInstance& instance) {
     //MODIFIED from instance.numJobs to this->jobs.size()
@@ -174,6 +175,12 @@ Individual Solver::runGeneticSearch(const ProblemInstance &instance, int popSize
 
     for (int i = 0; i < generations; ++i) {
         int bestIdx = 0;
+        //explain the use of unorderedMap and why we need VectorHash for GenCache
+        std::unordered_map<std::vector<int>, long long, VectorHash> currentGenCache;
+
+        for (const Individual& ind : population) {
+            currentGenCache[ind.jobs] = ind.fitness;
+        }
 
         for (int j = 1; j < popSize; ++j) {
             if (population[j].fitness < population[bestIdx].fitness) {
@@ -189,7 +196,7 @@ Individual Solver::runGeneticSearch(const ProblemInstance &instance, int popSize
             stagnantGens++;
         }
 
-        if (i % 1000 == 0) {
+        if (i % 100 == 0) {
             printf("Generation %d | Best Fitness %ld | Stagnant: %d\n",i,population[bestIdx].fitness,stagnantGens);
         }
 
@@ -207,8 +214,20 @@ Individual Solver::runGeneticSearch(const ProblemInstance &instance, int popSize
             if (roll < mutationRate) {
                 mutation(child);
             }
+            //explain this line
+            std::unordered_map<std::vector<int>, long long, VectorHash>::iterator it = currentGenCache.find(child.jobs) ;
 
-            child.calculateFitness(instance);
+            if (it != currentGenCache.end()) {
+                //the hell is second
+                child.fitness = it->second;
+
+            }
+            else {
+                child.calculateFitness(instance);
+                //add a unique child to the cache in case an exact copy has appeared among the children
+                currentGenCache[child.jobs] = child.fitness;
+            }
+
             nextGeneration.push_back(child);
         }
         population = nextGeneration;
@@ -223,7 +242,7 @@ Individual Solver::runGeneticSearch(const ProblemInstance &instance, int popSize
 Individual Solver::selectParent(const std::vector<Individual> &population, int tournamentSize) {
     int bestIdx = rand() % population.size();
 
-    for (int i =1; i< tournamentSize; ++i) {
+    for (int i = 1; i< tournamentSize; ++i) {
         int nextIdx = rand() % population.size();
         if (population[nextIdx].fitness < population[bestIdx].fitness) {
             bestIdx = nextIdx;
@@ -294,4 +313,88 @@ void Solver::mutation(Individual &child) {
         //     std::swap(child.jobs[idx1], child.jobs[idx2]);
         // }
 
+}
+//explain this VectorHash
+size_t VectorHash::operator()(const std::vector<int>& v) const {
+    size_t seed = 0;
+    for (int jobID : v) {
+        seed ^= static_cast<size_t>(jobID) + 0x9e3779b9U + (seed << 6) + (seed >> 2);
+    }
+
+    return seed;
+}
+
+Individual Solver::runTabuSearch(const ProblemInstance& instance, int maxIterations, Individual startPoint) {
+    int n = instance.numJobs;
+    int tenure = n /10;
+
+    std::vector<std::vector<int>> tabuMatrix(n,std::vector<int>(n,0));
+
+    Individual current;
+    if (startPoint.jobs.empty()) {
+        current = runGreedy(instance);
+    }
+    else {
+        current = startPoint;
+        if (current.fitness <=0 ) {
+            current.calculateFitness(instance);
+        }
+    }
+
+    Individual bestEver = current;
+
+    for ( int iteration = 0; iteration < maxIterations; ++iteration) {
+        int bestI = -1, bestJ = -1;
+        long long bestNeighbourFitness = -1;
+
+        for (int i = 0; i < n - 1; ++i) {
+            for (int j = i + 1; j < n; j++) {
+                std::swap(current.jobs[i],current.jobs[j]);
+                current.calculateFitness(instance);
+
+                bool isTabu = tabuMatrix[i][j] > iteration;
+                bool aspirationMet = current.fitness < bestEver.fitness;
+
+                if (!isTabu || aspirationMet) {
+                    if (bestNeighbourFitness == -1 || current.fitness < bestNeighbourFitness) {
+                        bestNeighbourFitness = current.fitness;
+                        bestI = i;
+                        bestJ = j;
+                    }
+                }
+                std::swap(current.jobs[i],current.jobs[j]);
+            }
+        }
+
+        if (bestI != -1 && bestJ != -1) {
+            std::swap(current.jobs[bestI],current.jobs[bestJ]);
+            current.fitness = bestNeighbourFitness;
+
+            tabuMatrix[bestI][bestJ] = iteration + tenure;
+            tabuMatrix[bestJ][bestI] = iteration + tenure;
+
+            if (current.fitness < bestEver.fitness) {
+                bestEver = current;
+            }
+        } else {
+            break;
+        }
+        if (iteration % 100 == 0 || iteration == maxIterations - 1) {
+            // Optional: Calculate how many entries in the matrix are currently active
+            int activeTabuCount = 0;
+            for (int i = 0; i < n; ++i) {
+                for (int j = i + 1; j < n; ++j) {
+                    if (tabuMatrix[i][j] > iteration) activeTabuCount++;
+                }
+            }
+
+            std::cout << "[Tabu] Iter: " << iteration
+                      << " | Best: " << bestEver.fitness
+                      << " | Current: " << current.fitness
+                      << " | Active Tabus: " << activeTabuCount << std::endl;
+        }
+
+
+    }
+    return bestEver;
 }

@@ -7,14 +7,19 @@
 int main() {
 
     ProblemInstance instance;
-    instance.loadFromFile("Data/ta20_5_0.txt");
-
-    Individual greedyResult = Solver::runGreedy(instance);
+    instance.loadFromFile("Data/tai20_5_0.fsp");
+    // instance.generateRandom(500, 20);
+    // std::cout<<"generated the random problem, proceeding with Genetic Search: \n";
+    Individual greedySearchResult = Solver::runGreedy(instance);
+    printf("GreedySearchResult: %ld\n", greedySearchResult.fitness);
     Individual randomSearchResult = Solver::runRandomSearch(instance, instance.numJobs * instance.numJobs);
-    Individual geneticSearchResult = Solver::runGeneticSearch(instance,20, 5000);
+    printf("RandomSearchResult: %ld\n", randomSearchResult.fitness);
+    Individual geneticSearchResult = Solver::runGeneticSearch(instance,500, 1000);
+    printf("GeneticSearchResult: %ld\n", geneticSearchResult.fitness);
+    Individual tabuSearchResult =  Solver::runTabuSearch(instance, 1000);
+    printf("TabuSearchResult: %ld\n", tabuSearchResult.fitness);
 
-
-    printf("Greedy Search Result: %ld , randomSearchResult: %ld, geneticSearchResult: %ld", greedyResult.fitness, randomSearchResult.fitness, geneticSearchResult.fitness);
+    // printf("greedySearchResult: %ld , randomSearchResult: %ld, geneticSearchResult: %ld, tabuSearchResult: %ld", greedySearchResult.fitness, randomSearchResult.fitness, geneticSearchResult.fitness, tabuSearchResult.fitness);
     return 0;
 }
 //## RANDOM SOLVE

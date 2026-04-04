@@ -29,17 +29,23 @@ public:
     void generateRandom(int numJobs);
 };
 
+
+struct VectorHash {
+    size_t operator()(const std::vector<int>& v) const;
+};
+
 class Solver {
     public:
     static Individual runGreedy (const ProblemInstance& instance);
     static Individual runRandomSearch (const ProblemInstance& instance, int iterations);
     static Individual runGeneticSearch (const ProblemInstance& instance, int popSize, int generations);
+    static Individual runTabuSearch (const ProblemInstance& instance ,int maxIterations, Individual startPoint = Individual());
 
 private:
     static Individual selectParent(const std::vector<Individual>& population, int tournamentSize);
     static Individual orderCrossover(const Individual& parent1, const Individual& parent2, int numJobs);
     static void mutation(Individual& child);
-
 };
+
 
 #endif //PROJECTS_PFSP_STRUCTURES_H
