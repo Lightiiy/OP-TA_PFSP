@@ -36,6 +36,9 @@ struct VectorHash {
 
 class Solver {
     public:
+    long long evaluationLimit;
+    long long currentEvaluation;
+
     static Individual runGreedy (const ProblemInstance& instance);
     static Individual runRandomSearch (const ProblemInstance& instance, int iterations);
     static Individual runGeneticSearch (const ProblemInstance& instance, int popSize, int generations);
@@ -47,5 +50,21 @@ private:
     static void mutation(Individual& child);
 };
 
+struct RunStats {
+    int best;
+    int worst;
+    double average;
+    double stdDev;
+    double rpd;
+    double avgTime;
+};
+
+class Analyzer {
+    public:
+    static RunStats calculateMetrics(const std::vector<int>& results, const std::vector<double>& times, int bkv);
+    static void printReportRow(const std::string& instanceName, const RunStats& stats);
+    static void logRunToCSV(const std::string& filename, const std::string& instance,
+                           const std::string& algo, int runIdx, int fitness, double time, int bkv);
+};
 
 #endif //PROJECTS_PFSP_STRUCTURES_H

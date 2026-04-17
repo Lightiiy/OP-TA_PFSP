@@ -68,31 +68,41 @@ void Individual::generateRandom(int numJobs) {
 
 bool ProblemInstance::loadFromFile(const std::string& filename) {
     std::ifstream file(filename);
+    if (!file.is_open()) return false;
 
-    if (!file.is_open()) {
-        std::cerr << "Error opening file " << filename << std::endl;
-        return false;
-    }
+    std::string line;
+    bool dimensionsFound = false;
 
-    if (!(file >> numJobs >> numMachines)) {
-        std::cerr << "Error reading from file " << filename << std::endl;
-        return false;
-    }
-
-    processingTimes.assign(numMachines, std::vector<int>(numJobs));
-
-    for (int machineIndex = 0; machineIndex < numMachines; ++machineIndex) {
-        for (int jobIndex = 0; jobIndex < numJobs; ++jobIndex) {
-            if (!(file >> processingTimes[machineIndex][jobIndex])) {
-
-            std::cerr << "Error: Unexpected end of file while reading processing times."<< std::endl;
-            return false;
+    while (std::getline(file, line)) {
+        if (line.find("number of jobs") != std::string::npos) {
+            if (std::getline(file, line)) {
+                std::stringstream ss(line);
+                long long seed, ub, lb;
+                if (ss >> this->numJobs >> this->numMachines >> seed >> ub >> lb) {
+                    dimensionsFound = true;
+                    break;
+                }
             }
         }
     }
 
-    file.close();
-    return true;
+    if (!dimensionsFound) return false;
+
+    this->processingTimes.assign(numMachines, std::vector<int>(numJobs));
+
+    while (std::getline(file, line)) {
+        if (line.find("processing times") != std::string::npos) {
+            for (int m = 0; m < numMachines; ++m) {
+                for (int j = 0; j < numJobs; ++j) {
+                    if (!(file >> this->processingTimes[m][j])) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+    }
+    return false;
 }
 
 void ProblemInstance::generateRandom(int jobs, int machines, int minTime, int maxTime) {
@@ -196,18 +206,14 @@ Individual Solver::runGeneticSearch(const ProblemInstance &instance, int popSize
             stagnantGens++;
         }
 
-        if (i % 100 == 0) {
-            printf("Generation %d | Best Fitness %ld | Stagnant: %d\n",i,population[bestIdx].fitness,stagnantGens);
-        }
-
         std::vector<Individual> nextGeneration;
         nextGeneration.push_back(population[bestIdx]);
 
-        float mutationRate = (stagnantGens > 100) ? 0.15f : 0.03f;
+        float mutationRate = (stagnantGens > popSize) ? (0.1f + (0.01f * stagnantGens)) : 0.1f;
 
         while (nextGeneration.size() < popSize) {
-            Individual parent1 = selectParent(population, 2);
-            Individual parent2 = selectParent(population, 2);
+            Individual parent1 = selectParent(population, 5);
+            Individual parent2 = selectParent(population, 5);
 
             Individual child = orderCrossover(parent1, parent2, instance.numJobs);
             float roll = static_cast<float>(rand()) / RAND_MAX;
@@ -328,6 +334,8 @@ Individual Solver::runTabuSearch(const ProblemInstance& instance, int maxIterati
     int n = instance.numJobs;
     int tenure = n /10;
 
+    std::unordered_map<std::vector<int>, long long, VectorHash> localCache;
+
     std::vector<std::vector<int>> tabuMatrix(n,std::vector<int>(n,0));
 
     Individual current;
@@ -336,10 +344,10 @@ Individual Solver::runTabuSearch(const ProblemInstance& instance, int maxIterati
     }
     else {
         current = startPoint;
-        if (current.fitness <=0 ) {
-            current.calculateFitness(instance);
-        }
     }
+
+    current.calculateFitness(instance);
+    localCache[current.jobs] = current.fitness;
 
     Individual bestEver = current;
 
@@ -350,7 +358,14 @@ Individual Solver::runTabuSearch(const ProblemInstance& instance, int maxIterati
         for (int i = 0; i < n - 1; ++i) {
             for (int j = i + 1; j < n; j++) {
                 std::swap(current.jobs[i],current.jobs[j]);
-                current.calculateFitness(instance);
+
+                if (localCache.count(current.jobs)) {
+                    current.fitness = localCache[current.jobs];
+                }
+                else {
+                    current.calculateFitness(instance);
+                    localCache[current.jobs] = current.fitness;
+                }
 
                 bool isTabu = tabuMatrix[i][j] > iteration;
                 bool aspirationMet = current.fitness < bestEver.fitness;
@@ -379,22 +394,64 @@ Individual Solver::runTabuSearch(const ProblemInstance& instance, int maxIterati
         } else {
             break;
         }
-        if (iteration % 100 == 0 || iteration == maxIterations - 1) {
-            // Optional: Calculate how many entries in the matrix are currently active
-            int activeTabuCount = 0;
-            for (int i = 0; i < n; ++i) {
-                for (int j = i + 1; j < n; ++j) {
-                    if (tabuMatrix[i][j] > iteration) activeTabuCount++;
-                }
-            }
-
-            std::cout << "[Tabu] Iter: " << iteration
-                      << " | Best: " << bestEver.fitness
-                      << " | Current: " << current.fitness
-                      << " | Active Tabus: " << activeTabuCount << std::endl;
-        }
-
 
     }
     return bestEver;
+}
+
+RunStats Analyzer::calculateMetrics(const std::vector<int>& results, const std::vector<double>& times, int bestKnownValue) {
+    RunStats stats;
+    size_t numRuns = results.size();
+
+    stats.best = *std::min_element(results.begin(), results.end());
+    stats.worst = *std::max_element(results.begin(), results.end());
+
+    double totalFitness = std::accumulate(results.begin(), results.end(), 0.0);
+    stats.average = totalFitness / numRuns;
+
+    double squaredDifferencesSum = 0;
+    for (int fitness : results) {
+        double diff = fitness - stats.average;
+        squaredDifferencesSum += (diff * diff);
+    }
+    stats.stdDev = std::sqrt(squaredDifferencesSum / numRuns);
+
+    // 2. RPD Calculation (Relative Percentage Deviation)
+    stats.rpd = ((stats.average - bestKnownValue) / bestKnownValue) * 100.0;
+
+    // 3. Time Calculations
+    double totalTime = std::accumulate(times.begin(), times.end(), 0.0);
+    stats.avgTime = totalTime / numRuns;
+
+    return stats;
+}
+
+void Analyzer::printReportRow(const std::string& instanceName, const RunStats& stats) {
+    // Formatting to match the professional look required by the task
+    std::cout << std::left << std::setw(15) << instanceName
+              << std::right << std::setw(10) << stats.best
+              << std::setw(12) << (int)stats.average
+              << std::setw(10) << std::fixed << std::setprecision(2) << stats.stdDev
+              << std::setw(12) << std::setprecision(3) << stats.avgTime
+              << std::setw(10) << std::setprecision(2) << stats.rpd << "%"
+              << std::endl;
+}
+
+void Analyzer::logRunToCSV(const std::string& filename, const std::string& instance,
+                           const std::string& algo, int runIdx, int fitness, double time, int bkv) {
+    std::ofstream file;
+    // Check if file exists to write header
+    std::ifstream check(filename);
+    bool exists = check.good();
+    check.close();
+
+    file.open(filename, std::ios::app);
+    if (!exists) {
+        file << "Instance,Algorithm,Run,Fitness,Time,RPD\n";
+    }
+
+    double rpd = ((double)(fitness - bkv) / bkv) * 100.0;
+    file << instance << "," << algo << "," << runIdx << ","
+         << fitness << "," << time << "," << rpd << "\n";
+    file.close();
 }
